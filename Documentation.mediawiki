@@ -93,7 +93,7 @@ Sets the default site. The site will be used if a request with a host that is ot
 
 
 == Site Object ==
-A site object is created and returned by [[BesenWS:Documentation#addSite.28siteName.29|server.addSite()]]
+A site object is created and returned by server.addSite()
 
 
 === Methods ===
