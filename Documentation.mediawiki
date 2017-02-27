@@ -1,0 +1,424 @@
+= Getting Started =
+All aspects of besenws are controllable by script. There are three different types of scripts:
+
+* Configuration-scripts
+* Websocket-scripts
+* Web-scripts
+
+Each type of script has their own, specific objects, but there are also objects that are available everywhere. The differences are explained in detail down below.
+
+
+== Structure ==
+BesenWS supports multiple sites, IP addresses and domain names. In our terminology, a site defines a collection of scripts and static HTML content, that can be pointed to specific IP addresses and/or domain names. This allows you to host multiple projects while keeping everything separated.
+
+Each besenws-site has it's own subdirectory in ./sites/. The name of each subdirectory is also the site's name within the configuration script. Inside of each site-directory, a subdirectory called /web/ contains all content that will be served via http. 
+
+A minimal installation might look like this:
+
+ user@host:~/besenws# find
+ .
+ ./settings.js
+ ./besenws
+ ./shared
+ ./shared/scripts
+ ./sites
+ ./sites/examples
+ ./sites/examples/start.js
+ ./sites/examples/storage.json
+ ./sites/examples/chat.js
+ ./sites/examples/web
+ ./sites/examples/web/index.html
+ ./sites/examples/web/chat
+ ./sites/examples/web/chat/chat.css
+ ./sites/examples/web/chat/index.html
+ ./sites/examples/web/chat/chatclient.js
+
+
+== Other things that you should know ==
+* All content is cached in-memory, both uncompressed and compressed. Therefore, it is not recommended to host big files using besenws. There are better solutions for that.
+* In case of a rogue eval(unfiltered data), it still _should_ be hard to break out of that single, vulnerable site (read: access other sites or the whole underlying system). That doesn't mean you should do anything like that!
+* If a site exists within the folder structure, it must be explicitly loaded within the configuration script.
+* Look at the examples!
+
+
+= Configuration Scripts =
+The configuration script (./settings.js) is loaded and executed upon start. After execution the server is deemed ready, but event-handlers can be added to change the configuration during runtime. 
+
+
+== Server Object ==
+The server object is a global object and key for all server related configuration items. It's name in the global namespace is "server".
+
+
+=== Methods ===
+
+
+==== addListener(ip, port[, privateKeyFile, certificateFile, certificatePassword]) ====
+Binds the service to a specific IP/port combination. Can be IPv4 or IPv6 (find out if thats actually true).
+
+If SSL support is compiled in, SSL can be enabled by passing keyfile, certificate & password as additional parameters.
+
+returns a listenerObject
+
+Example:
+ var listener = server.addListener("127.0.0.1", "8080");
+
+
+====  removeListener(listenerObject) ====
+Removes a listener that has been previously added using .addListener(). The returned object must be passed for this function to succeed
+
+Example:
+ var server.removeListener(listener);
+
+
+==== addSite(siteName) ====
+Loads a site and returns the associated site object. A directory with the same name must be created in the "sites" folder.
+
+Example:
+ var site = server.addSite("examples");
+
+
+==== setThreadCount(count) ====
+Sets the amount of working threads to "count". Working threads process http requests.
+
+
+==== setMimeType(extension, mimeType) ====
+Overrides a mimetype for a certain filetype. 
+
+Example:
+ server.setMimeType(".svg", "text/html");
+
+
+==== setDefaultSite(siteObject) ====
+Sets the default site. The site will be used if a request with a host that is otherwise unknown to the system.
+
+
+== Site Object ==
+A site object is created and returned by [[BesenWS:Documentation#addSite.28siteName.29|server.addSite()]]
+
+
+=== Methods ===
+
+
+==== addHostname(host) ====
+Adds a hostname (or IP:Port) to be associated to this site. When a request to that hostname (or IP:Port) has been made, this site will be used to handle the request.
+
+
+==== addForward(url, newUrl) ====
+Creates a 301 redirect for a specific url. 
+
+Example:
+ site.addForward("/index.html", "/index.jsp");
+
+
+==== addScriptAlias(urlAlias, urlTarget) ====
+Points _all_ requests _starting with_ "urlAlias" to targetAlias. The remainder of the request url will be put in the client http-parameter property.
+
+Example:
+ site.addScriptAlias("/foo/", "/script.jsp");
+ // the request "/foo/" will become "/script.jsp"
+ // the request "/foo/bar/" will become "/script.jsp?bar"
+ // the request "/foo/bar?hello" will become "/script.jsp?bar?hello"
+
+
+==== addStatusPage(statusCode, target) ====
+Replaces the default error page with a custom page.
+
+Example:
+ site.addStatusPage(404, "/filenotfound.html"); 
+
+
+==== addWebsocket(url, script) ====
+Creates a new script instance and thread. "script" must point to a filename residing in the site root directory. 
+
+Example:
+ site.addWebsocket("/chat", "chat.js");
+
+
+==== updateCache() ====
+Will update all cached files in the web directory.
+
+
+==== fileExists(filename) ====
+Checks if a file exists. root is the site's web folder.
+
+
+==== readFile(filename) ====
+returns the content of a file. root is the site's web folder.
+
+
+==== flushFile(filename) ====
+writes a file that has been modified in cache back to disk.
+
+
+==== unload() ====
+unloads the site. The ecmascript object will reside in memory until it is freed by the garbage collector. 
+
+
+=== Properties ===
+
+
+==== cacheAutoUpdate ====
+a boolean property. If true, cached files will be checked for modifications when they are requested. Otherwise the cached version will be used (that has been loaded during startup or the last time when .updateCache() has been called).
+
+
+= Websocket Scripts =
+A websocket script handles websocket connections for a specific url. It can be loaded with a site object using the .addWebsocket() function.
+
+A websocket script runs in it's own thread. It is unloaded when no clients are connected for a longer period of time and loaded again as soon as the first client connects. 
+
+
+== Handler Object ==
+The handler object is a global object that fires events when a client connects, sends something or disconnects, and when a regular http request is made. It's name in the global namespace is "handler".
+
+
+=== Events ===
+
+
+==== onConnect: function(client) ====
+Fired when a websocket client connects. client is a websocketclient object.
+
+Example:
+ handler.onConnect = function(client) {
+   client.send("Go Away!");
+   client.disconnect();
+  };
+
+
+==== onData: function(client, data) ====
+Fired when a connected websocket client sends data. 
+
+Example:
+ handler.onData = function(client, data) {
+   client.send(data); // simple echo server
+ };
+
+
+==== onDisconnect: function(client) ====
+Fired when a connected websocket client disconnects.
+
+
+==== onRequest: function(client) ====
+Fired when a regular http request has been made.
+
+Example:
+ handler.onRequest = function(client) {
+   client.redirect("/index.html"); // better go here
+ }
+
+
+== WebsocketClient Object ==
+A websocketclient object is created when a client connects, and kept until the client disconnects. You can use it to communicate with the with a client.
+
+
+=== Methods ===
+
+
+==== send(data) ====
+sends data to the client. 
+
+If the client has established a websocket connection, data will be sent immediately. If the client did a regular http request, data will be send to the client only after client.disconect() has been called.
+
+Example:
+ client.send("Hello world!");
+
+
+==== disconnect() ====
+disconnects the client (and flushes all data given by .send() IF the client did a regular http request).
+
+
+==== getHeader(headerItem) ====
+returns an item from the HTTP header. returns an empty string if no such entry was supplied.
+
+Example:
+ client.getHeader("Host"); 
+
+
+==== redirect(url) ====
+redirects the client to a new url. Only works if the client did a regular http requests. Disconnects the client afterwards.
+
+
+=== Properties ===
+
+
+==== host ====
+read only, returns the host/ip of the client.
+
+
+==== lag ====
+read only, returns current lag. is only available if client is idle and a ping request has been sent
+
+
+==== postData ====
+read only, contains raw postdata.
+
+
+==== pingTime ====
+the interval in seconds, in which ping packets should be sent to a client. 
+
+
+==== maxPongTime ====
+maximum allowed timeframe in which a ping reply must be received from the client (in seconds)
+
+
+= Webscripts =
+Webscripts are scripts for regular http requests - think of it like PHP, but with ECMAScript instead. A script instance is created (and destroyed) for each request, making this feature a more resource-intensive solution than websocket scripts.
+
+A webscript must have an .jsp extension. The extension name was chosen as an acronym for Java-Script-Page, and because it collides with "JavaServer Pages", which has the rare benefit that syntax highlighting works out of the box with certain text editors.
+
+Scripts must be embedded in HTML with special tags. Other files can also be imported. Example:
+ <html>
+  <body>
+   <?besen
+    page.print("Hello World!");
+   ?>
+   <?import foobar.jsp?>
+  </body>
+ </html>
+
+
+== Page Object ==
+The page object is a global object to communicate with the client.
+
+
+=== Methods ===
+
+
+==== print(...) ====
+Prints out any passed parameter
+
+Example:
+ page.print("Hello World ", 1234);
+
+
+==== println(...) ====
+Like print, but adds a newline at the end.
+
+
+==== getHeader(item) ====
+returns an entry from the HTTP request header. Returns empty string if header entry is not included
+
+Example:
+ site.getHeader("Host");
+
+
+==== setReplyHeader(item, value) ====
+adds an entry in the http reply header.
+
+
+==== readFile(filename) ====
+returns the content of a file. root directory is the site's web directory.
+
+
+==== writeFile(filename, content) ====
+writes content to a file. Changes will only remain in cache and NOT be written to disk until files are flushed (using the site-object's .flushFile() function)
+
+
+==== getPostData(field) ====
+returns the postdata for the specified field.
+
+
+=== Properties ===
+
+
+==== host ====
+read only, contains client hostname/ip
+
+
+==== mimeType ====
+mime type for the response. default is "text/html"
+
+
+==== returnType ====
+HTTP status response message. default is "200 OK"
+
+
+==== parameter ====
+read only, HTTP request uri parameter
+
+
+= Globals =
+Some things are available in all types of scripts.
+
+== Global Methods ==
+=== importScripts(filename, [...]) ===
+The importScripts() method synchronously imports one or more scripts into the worker's scope.
+
+If a file cannot be found locally within the site, it will try to load that file from the shared scripts folder, which provides an easy way to share certain scripts and libraries (e.g. requirejs) across domains and sites.
+
+
+=== setTimeout(function, timeOut) ===
+The setTimeout() method calls a function or evaluates an expression after a specified number of milliseconds.
+
+
+== System Object ==
+
+
+=== Methods ===
+
+
+==== log(...) ====
+outputs a debug message in the server's log
+
+
+==== setTimeout(function, timeOut) ====
+creates a timed event. "function" will be called after "timeOut" milliseconds.
+
+
+==== readFile(filename) ====
+returns the contents of filename. "root" is the web directory of the current site. not implemented in configuration scripts
+
+
+==== writeFile(filename, content) ====
+writes content into filename. file is only modified in cache!
+
+
+==== load(jsonpath) ====
+reads data from the persistent json storage
+
+
+==== write(jsonpath, content) ====
+writes something to the persistent json storage
+
+saves something in the persistent JSON storage
+
+Example:
+  system.save("test", {foo:"bar", numbers:[1, 2, 3]});
+
+  system.load("test.foo") -> returns "bar"
+  system.load("test.numbers") -> returns [1, 2, 3]
+  system.load("test") -> returns the whole object
+
+does not work for configuration scripts! 
+
+
+==== eval(filename, code) ====
+just like regular eval(), but with an additional filename parameter. If the script has an error, the resulting error will report "filename" as the source of the error.
+
+
+=== Events ===
+
+==== onTick: function() ====
+Called in irregular intervals.
+
+
+== EventList object ==
+A class that introduces a server-wide eventlistener system. 
+
+
+=== Constructor(identifier) ===
+
+"Identifier" is a string identifying the scope of the system wide eventlist. 
+
+Example:
+ var events = new EventList("myEvents");
+
+
+=== Methods ===
+
+
+==== addEventListener(eventName, callback) ====
+adds an eventlistener for "eventName".
+
+
+==== fireEvent(eventName, data) ====
+fires an event.
